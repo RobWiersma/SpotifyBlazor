@@ -19,6 +19,7 @@ public class PageTests : BunitContext
 {
     private readonly SpotifyAuthService _auth;
     private readonly ConfigService _config;
+    private bool _topTracksForbidden;   // answer top-tracks the way Spotify does for apps in development mode
 
     public PageTests()
     {
@@ -26,7 +27,8 @@ public class PageTests : BunitContext
 
         // Demo mode answers Spotify's API itself, the same way the app's HttpClient does
         var demo = new DemoLibrary(JSInterop.JSRuntime);
-        var http = new HttpClient(new DemoSpotifyHandler(demo) { InnerHandler = new StubNetwork() })
+        var demoHandler = new DemoSpotifyHandler(demo) { InnerHandler = new StubNetwork() };
+        var http = new HttpClient(new RefuseTopTracks(this) { InnerHandler = demoHandler })
         {
             BaseAddress = new Uri("https://localhost/")
         };
@@ -148,6 +150,21 @@ public class PageTests : BunitContext
         });
     }
 
+    [Fact]
+    public async Task Artist_page_finds_popular_tracks_by_search_when_Spotify_refuses_top_tracks()
+    {
+        _topTracksForbidden = true;
+        await _auth.StartDemoAsync();
+
+        var cut = Render<Artist>(p => p.Add(a => a.ArtistId, "demoKevinMacLeod"));
+
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Contains("Top tracks", cut.FindAll(".section-title").Select(h => h.TextContent));
+            Assert.NotEmpty(cut.FindAll(".track-row"));
+        });
+    }
+
     // --- Header ---
 
     [Fact]
@@ -168,6 +185,15 @@ public class PageTests : BunitContext
 
         Assert.Contains("Demo mode", cut.Find(".demo-badge").TextContent);
         Assert.Contains("Exit demo", cut.Find(".demo-badge button").TextContent);
+    }
+
+    // Answers top-tracks with a 403 when the test asks for it; everything else goes on to demo mode
+    private class RefuseTopTracks(PageTests test) : DelegatingHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            test._topTracksForbidden && request.RequestUri!.AbsolutePath.EndsWith("/top-tracks")
+                ? Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden))
+                : base.SendAsync(request, cancellationToken);
     }
 
     // Answers every request with an empty 200, so nothing reaches the internet

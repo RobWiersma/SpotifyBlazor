@@ -13,6 +13,9 @@ public class ErrorNotificationHandler : DelegatingHandler
     // Set on a request whose 400 the caller retries differently, so no toast is shown for it
     public static readonly HttpRequestOptionsKey<bool> QuietBadRequest = new("QuietBadRequest");
 
+    // Set on a request whose 403 the caller works around, so no toast is shown for it
+    public static readonly HttpRequestOptionsKey<bool> QuietForbidden = new("QuietForbidden");
+
     private readonly NotificationService _notifications;
 
     public ErrorNotificationHandler(NotificationService notifications)
@@ -47,7 +50,9 @@ public class ErrorNotificationHandler : DelegatingHandler
         var quiet = (response.StatusCode == HttpStatusCode.NotFound &&
                      request.Options.TryGetValue(QuietNotFound, out var q) && q) ||
                     (response.StatusCode == HttpStatusCode.BadRequest &&
-                     request.Options.TryGetValue(QuietBadRequest, out var b) && b);
+                     request.Options.TryGetValue(QuietBadRequest, out var b) && b) ||
+                    (response.StatusCode == HttpStatusCode.Forbidden &&
+                     request.Options.TryGetValue(QuietForbidden, out var f) && f);
 
         if (!response.IsSuccessStatusCode && !quiet)
         {

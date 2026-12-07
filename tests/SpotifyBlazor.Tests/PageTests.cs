@@ -24,8 +24,12 @@ public class PageTests : BunitContext
     {
         JSInterop.Mode = JSRuntimeMode.Loose;   // localStorage calls just succeed
 
-        var http = new HttpClient(new StubNetwork()) { BaseAddress = new Uri("https://localhost/") };
+        // Demo mode answers Spotify's API itself, the same way the app's HttpClient does
         var demo = new DemoLibrary(JSInterop.JSRuntime);
+        var http = new HttpClient(new DemoSpotifyHandler(demo) { InnerHandler = new StubNetwork() })
+        {
+            BaseAddress = new Uri("https://localhost/")
+        };
         _auth = new SpotifyAuthService(http, JSInterop.JSRuntime, NullLogger<SpotifyAuthService>.Instance,
             new NotificationService(), demo);
 
@@ -33,6 +37,7 @@ public class PageTests : BunitContext
         Services.AddSingleton(demo);
         Services.AddSingleton(_auth);
         Services.AddSingleton(_config = new ConfigService(http));
+        Services.AddSingleton(new TelemetryService(http, _auth, NullLogger<TelemetryService>.Instance));
     }
 
     private string CurrentPath => new Uri(Services.GetRequiredService<NavigationManager>().Uri).AbsolutePath;
@@ -104,6 +109,26 @@ public class PageTests : BunitContext
         var cut = Render<About>();
 
         Assert.Empty(cut.FindAll("button"));
+    }
+
+    // --- Liked ---
+
+    [Fact]
+    public async Task Liked_page_updates_when_a_song_is_unliked_or_liked_somewhere_else()
+    {
+        await _auth.StartDemoAsync();
+        var liked = await _auth.GetLikedSongsAsync();
+        var count = liked!.Items.Count;
+        var song = $"spotify:track:{liked.Items[0].Track!.Id}";
+
+        var cut = Render<Liked>();
+        cut.WaitForAssertion(() => Assert.Equal(count, cut.FindAll(".track-row").Count));
+
+        await _auth.RemoveFromLibraryAsync(song);   // what the player bar's 💚 does
+        cut.WaitForAssertion(() => Assert.Equal(count - 1, cut.FindAll(".track-row").Count));
+
+        await _auth.SaveToLibraryAsync(song);       // and its ➕
+        cut.WaitForAssertion(() => Assert.Equal(count, cut.FindAll(".track-row").Count));
     }
 
     // --- Header ---

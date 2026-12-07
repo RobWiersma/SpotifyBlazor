@@ -131,6 +131,23 @@ public class PageTests : BunitContext
         cut.WaitForAssertion(() => Assert.Equal(count, cut.FindAll(".track-row").Count));
     }
 
+    // --- Artist ---
+
+    [Fact]
+    public async Task Artist_page_lists_top_tracks_under_the_albums()
+    {
+        await _auth.StartDemoAsync();
+
+        var cut = Render<Artist>(p => p.Add(a => a.ArtistId, "demoKevinMacLeod"));
+
+        cut.WaitForAssertion(() =>
+        {
+            var sections = cut.FindAll(".section-title").Select(h => h.TextContent).ToList();
+            Assert.Equal(new[] { "Albums", "Top tracks" }, sections);
+            Assert.NotEmpty(cut.FindAll(".track-row"));
+        });
+    }
+
     // --- Header ---
 
     [Fact]

@@ -939,6 +939,58 @@ public class SpotifyAuthService
         return JsonSerializer.Deserialize<SpotifyAlbum>(json)!;
     }
 
+    // The artist's most popular songs (up to 10). Empty if Spotify doesn't answer, so the
+    // artist page can just leave the section out.
+    public async Task<List<SpotifyTrack>> GetArtistTopTracksAsync(string artistId)
+    {
+        await RefreshIfNeededAsync();
+
+        var req = new HttpRequestMessage(HttpMethod.Get,
+            $"https://api.spotify.com/v1/artists/{artistId}/top-tracks?market=from_token");
+
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", AccessToken);
+
+        try
+        {
+            var res = await _http.SendAsync(req);
+
+            if (!res.IsSuccessStatusCode)
+            {
+                _logger.LogInformation("GetArtistTopTracksAsync: Response {StatusCode}", res.StatusCode);
+                return new();
+            }
+
+            var top = await res.Content.ReadFromJsonAsync<SpotifyTopTracks>();
+            return top?.Tracks?.Where(t => t != null).ToList() ?? new();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "GetArtistTopTracksAsync failed");
+            return new();
+        }
+    }
+
+    // Plays a list of tracks starting at one of them, so next/previous move through the list
+    public async Task PlayTracksAsync(IReadOnlyList<string> trackUris, int startIndex)
+    {
+        await RefreshIfNeededAsync();
+
+        var body = new
+        {
+            uris = trackUris,
+            offset = new { position = startIndex },
+            position_ms = 0
+        };
+
+        var res = await SendPlayAsync(body);
+
+        if (res.IsSuccessStatusCode)
+        {
+            await Task.Delay(250);
+            await NotifyPlaybackChangedAsync();
+        }
+    }
+
     public async Task<SpotifyArtistFull?> GetArtistAsync(string artistId)
     {
         _logger.LogInformation("GetArtistAsync: Fetching artist {ArtistId}", artistId);

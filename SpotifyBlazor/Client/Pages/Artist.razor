@@ -77,6 +77,39 @@
                 </div>
             </section>
         }
+
+        @if (topTracks.Count > 0)
+        {
+            <section class="page-section">
+                <h3 class="section-title">Top tracks</h3>
+
+                <div class="track-list">
+                    @foreach (var (track, i) in topTracks.Select((t, i) => (t, i)))
+                    {
+                        <div class="track-row" @onclick="() => PlayTopTrack(i)">
+                            <div class="track-row-art">
+                                <img src="@(track.Album?.Images?.FirstOrDefault()?.Url ?? "")" alt="" />
+                                <span class="track-row-play">▶</span>
+                            </div>
+
+                            <div class="track-row-info">
+                                <div class="track-row-name">@track.Name</div>
+                                @if (track.Album != null)
+                                {
+                                    <div class="track-row-sub">
+                                        <span class="text-link"
+                                              @onclick:stopPropagation="true"
+                                              @onclick="() => OnAlbumClicked(track.Album)">@track.Album.Name</span>
+                                    </div>
+                                }
+                            </div>
+
+                            <div class="track-row-meta">@LengthFilter.Format(track.DurationMs)</div>
+                        </div>
+                    }
+                </div>
+            </section>
+        }
     }
 </AnimatedPage>
 
@@ -85,6 +118,7 @@
 
     private SpotifyArtistFull? artist;
     private SpotifyPaging<SpotifyAlbum>? albumPage;
+    private List<SpotifyTrack> topTracks = new();
 
     protected override async Task OnInitializedAsync()
     {
@@ -119,7 +153,12 @@
 
         artist = await Auth.GetArtistAsync(ArtistId);
         albumPage = await Auth.GetArtistAlbumsPage(ArtistId, 0, 10);
+        topTracks = await Auth.GetArtistTopTracksAsync(ArtistId);
     }
+
+    // Plays the top tracks from the one tapped, so next goes on to the artist's next top track
+    private Task PlayTopTrack(int index) =>
+        Auth.PlayTracksAsync(topTracks.Select(t => $"spotify:track:{t.Id}").ToList(), index);
 
     private async Task OnAlbumClicked(SpotifyAlbum album)
     {

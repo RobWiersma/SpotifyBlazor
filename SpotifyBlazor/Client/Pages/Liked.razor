@@ -106,6 +106,7 @@
     {
         Auth.LoginStateChanged += HandleLoginStateChanged;
         Auth.OnPlaybackChanged += HandlePlaybackChangedAsync;
+        Auth.LibraryChanged += HandleLibraryChangedAsync;
 
         if (Auth.State == LoginState.LoggedIn)
         {
@@ -145,12 +146,32 @@
     }
 
 
+    // A song was liked or un-liked somewhere else, like the player bar: show the list as it is now
+    private Task HandleLibraryChangedAsync() => InvokeAsync(async () =>
+    {
+        await LoadLikedSongs();
+
+        // Un-liking the only song on the last page leaves it empty: go back a page
+        if (LikedSongs != null && LikedSongs.Items.Count == 0 && _offset > 0)
+        {
+            _offset = Math.Max(0, _offset - _limit);
+            await LoadLikedSongs();
+        }
+
+        StateHasChanged();
+
+        if (_minMinutes > 0)
+            await OnMinLengthChanged(_minMinutes);   // looks through the songs again
+    });
+
+
     // --- DISPOSE ---
 
     public void Dispose()
     {
         Auth.LoginStateChanged -= HandleLoginStateChanged;
         Auth.OnPlaybackChanged -= HandlePlaybackChangedAsync;
+        Auth.LibraryChanged -= HandleLibraryChangedAsync;
     }
 
 

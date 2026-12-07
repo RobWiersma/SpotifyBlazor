@@ -20,6 +20,10 @@ public class SpotifyAuthService
 
     public event Func<Task>? OnPlaybackChanged;
 
+    // Raised after something is liked or un-liked anywhere (player bar, album page), so an open
+    // Liked page can reload
+    public event Func<Task>? LibraryChanged;
+
     public string ApiJwt { get; private set; }
 
     private const string StorageKey = "spotify_auth";
@@ -1753,7 +1757,9 @@ public class SpotifyAuthService
         var req = new HttpRequestMessage(HttpMethod.Put, url);
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", AccessToken);
 
-        await _http.SendAsync(req);
+        var res = await _http.SendAsync(req);
+        if (res.IsSuccessStatusCode)
+            await NotifyLibraryChangedAsync();
     }
 
     public async Task RemoveFromLibraryAsync(params string[] spotifyUris)
@@ -1766,7 +1772,27 @@ public class SpotifyAuthService
         var req = new HttpRequestMessage(HttpMethod.Delete, url);
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", AccessToken);
 
-        await _http.SendAsync(req);
+        var res = await _http.SendAsync(req);
+        if (res.IsSuccessStatusCode)
+            await NotifyLibraryChangedAsync();
+    }
+
+    private async Task NotifyLibraryChangedAsync()
+    {
+        if (LibraryChanged == null)
+            return;
+
+        foreach (var handler in LibraryChanged.GetInvocationList().Cast<Func<Task>>())
+        {
+            try
+            {
+                await handler();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "A page couldn't refresh after the library changed");
+            }
+        }
     }
 
     public async Task SetShuffleAsync(bool enabled)

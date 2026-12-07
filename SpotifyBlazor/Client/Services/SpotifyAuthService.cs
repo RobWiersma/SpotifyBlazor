@@ -939,29 +939,59 @@ public class SpotifyAuthService
         return JsonSerializer.Deserialize<SpotifyAlbum>(json)!;
     }
 
-    // The artist's most popular songs (up to 10). Empty if Spotify doesn't answer, so the
-    // artist page can just leave the section out.
-    public async Task<List<SpotifyTrack>> GetArtistTopTracksAsync(string artistId)
+    // Spotify refuses the top-tracks endpoint (403) for apps in development mode; once it has,
+    // go straight to search for the rest of the visit
+    private bool _topTracksRefused;
+
+    // The artist's most popular songs (up to 10). Spotify's top-tracks list when this app may use
+    // it, otherwise the best search matches for the artist's name that are really theirs.
+    // Empty if neither answers, so the artist page can just leave the section out.
+    public async Task<List<SpotifyTrack>> GetArtistTopTracksAsync(string artistId, string? artistName)
     {
         await RefreshIfNeededAsync();
 
-        var req = new HttpRequestMessage(HttpMethod.Get,
-            $"https://api.spotify.com/v1/artists/{artistId}/top-tracks?market=from_token");
-
-        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", AccessToken);
-
         try
         {
-            var res = await _http.SendAsync(req);
-
-            if (!res.IsSuccessStatusCode)
+            if (!_topTracksRefused)
             {
-                _logger.LogInformation("GetArtistTopTracksAsync: Response {StatusCode}", res.StatusCode);
-                return new();
+                var req = new HttpRequestMessage(HttpMethod.Get,
+                    $"https://api.spotify.com/v1/artists/{artistId}/top-tracks?market=from_token");
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", AccessToken);
+                req.Options.Set(ErrorNotificationHandler.QuietForbidden, true);   // search covers it
+
+                var res = await _http.SendAsync(req);
+
+                if (res.IsSuccessStatusCode)
+                {
+                    var top = await res.Content.ReadFromJsonAsync<SpotifyTopTracks>();
+                    return top?.Tracks?.Where(t => t != null).ToList() ?? new();
+                }
+
+                _logger.LogInformation("GetArtistTopTracksAsync: top-tracks answered {StatusCode}, using search", res.StatusCode);
+                _topTracksRefused = res.StatusCode == System.Net.HttpStatusCode.Forbidden;
             }
 
-            var top = await res.Content.ReadFromJsonAsync<SpotifyTopTracks>();
-            return top?.Tracks?.Where(t => t != null).ToList() ?? new();
+            if (string.IsNullOrWhiteSpace(artistName))
+                return new();
+
+            var url = "https://api.spotify.com/v1/search?type=track&limit=10&market=from_token&q=" +
+                      Uri.EscapeDataString($"artist:\"{artistName}\"");
+
+            var search = new HttpRequestMessage(HttpMethod.Get, url);
+            search.Headers.Authorization = new AuthenticationHeaderValue("Bearer", AccessToken);
+
+            var found = await _http.SendAsync(search);
+            if (!found.IsSuccessStatusCode)
+                return new();
+
+            var json = await found.Content.ReadFromJsonAsync<JsonElement>();
+            if (!json.TryGetProperty("tracks", out var tracks) || !tracks.TryGetProperty("items", out var items))
+                return new();
+
+            // Search also finds other artists with a similar name: keep only this artist's songs
+            return (items.Deserialize<List<SpotifyTrack>>() ?? new())
+                .Where(t => t?.Artists?.Any(a => a.Id == artistId) == true)
+                .ToList();
         }
         catch (Exception ex)
         {

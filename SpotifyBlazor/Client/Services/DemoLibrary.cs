@@ -523,7 +523,9 @@ public class DemoLibrary
 
     private static JsonObject Search(string q, string types, int offset, int limit)
     {
-        var words = q.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        // Field filters like artist:"Name" just search for the name here
+        var words = q.ToLowerInvariant().Replace("artist:", " ").Replace("\"", " ")
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries);
 
         bool Matches(params string[] fields) =>
             words.Length > 0 && words.All(w => fields.Any(f => f.ToLowerInvariant().Contains(w)));
